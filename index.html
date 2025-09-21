@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Фильтр подписей</title>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    :root{
+      --bg:#f6f7fb;--panel:#fff;--text:#0f172a;--muted:#667085;--border:#e4e7ec;--shadow:0 8px 24px rgba(16,24,40,.08);
+      --accent:#12b76a;--accent-2:#2fde84;
+      --success-bg:#ecfdf3;--success-border:#12b76a;--success-text:#027a48;
+      --danger-bg:#fef3f2;--danger-border:#fda29b;--danger-text:#b42318;
+      --thead:#f8fafc;--chip:#eef2ff
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{margin:0;font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Arial,Noto Sans,"Helvetica Neue";background:var(--bg);color:var(--text)}
+    header{padding:24px 20px 8px}
+    h1{margin:0;font-size:24px;font-weight:700}
+    .sub{color:var(--muted);margin-top:6px;font-size:14px}
+    .container{padding:16px 20px 28px;max-width:1500px;margin:0 auto}
+    .grid{display:grid;grid-template-columns:1.05fr 2fr;gap:16px}
+    @media (max-width:1100px){.grid{grid-template-columns:1fr}}
+    .card{background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:16px;box-shadow:var(--shadow)}
+    .card h2{margin:4px 0 10px;font-size:16px;font-weight:700}
+
+    .uploader{border:2px dashed #d0d5dd;background:#fff;border-radius:14px;padding:18px;text-align:center;cursor:pointer;transition:.2s}
+    .uploader.dragover{border-color:var(--accent);background:#f6fffa}
+    .uploader input{display:none}
+    .uploader .hint{color:var(--muted);font-size:13px;margin-top:6px}
+
+    .row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+    @media (max-width:720px){.row{grid-template-columns:1fr}}
+    label{font-size:12px;color:var(--muted)}
+    select,input[type="text"],input[type="number"],input[type="checkbox"],button{font:inherit;color:var(--text)}
+    select,input[type="text"],input[type="number"]{width:100%;padding:10px 12px;background:#fff;border:1px solid var(--border);border-radius:10px;outline:none}
+    .toggle{display:flex;align-items:center;gap:10px;margin-top:10px;color:var(--muted)}
+    .toggle input{width:18px;height:18px}
+    .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
+    .btn{padding:10px 14px;border:1px solid var(--border);border-radius:10px;background:#fff;cursor:pointer;transition:.08s}
+    .btn:hover{background:#f2f4f7}
+    .btn:active{transform:translateY(1px)}
+    .btn.primary{background:linear-gradient(180deg,var(--accent-2),var(--accent));border-color:#16c47f;color:#052e16}
+    .pill{display:inline-flex;align-items:center;gap:8px;padding:6px 10px;border-radius:999px;background:#fff;border:1px solid var(--border);color:var(--muted);font-size:12px}
+    .legend{display:flex;gap:14px;align-items:center;margin:2px 0 10px}
+    .dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+    .dot.success{background:var(--success-border)}
+    .dot.danger{background:#f04438}
+
+    .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+    .chip{background:var(--chip);border:1px solid #e2e8f0;border-radius:999px;padding:6px 10px;font-size:12px}
+
+    .table-wrap{overflow:auto;max-height:68vh;border:1px solid var(--border);border-radius:14px;background:#fff}
+    table{width:100%;border-collapse:separate;border-spacing:0}
+    thead th{position:sticky;top:0;background:var(--thead);z-index:2;border-bottom:1px solid var(--border)}
+    th,td{padding:10px 12px;border-bottom:1px solid var(--border);font-size:13px;vertical-align:top}
+    tbody tr:nth-child(even) td{background:#fcfcfd}
+    th{text-align:left;user-select:none;white-space:nowrap;cursor:pointer}
+    th.sortable::after{content:"\25B4\25BE";margin-left:6px;opacity:.35;font-size:11px}
+    td.empty{color:#98a2b3;font-style:italic}
+    tr.row-unsigned td{background:var(--danger-bg)!important;border-bottom-color:var(--danger-border)}
+    tr.row-unsigned{box-shadow:inset 4px 0 0 0 var(--danger-border)}
+    tr.row-signed td{background:var(--success-bg)!important;border-bottom-color:#a7f3d0}
+    tr.row-signed{box-shadow:inset 4px 0 0 0 var(--success-border)}
+
+    .filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px}
+    @media (max-width:1100px){.filters{grid-template-columns:1fr}}
+    .muted{color:var(--muted)}
+    .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono","Courier New",monospace}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Фильтр подписей</h1>
+    <div class="sub">Строгая логика: <b>подписано = дата/время или зелёная заливка</b> (по стилю Excel). По желанию можно учитывать текстовые метки («да/подписан/yes»). Колонки «время» и «запись» автоматически удаляются.</div>
+  </header>
+
+  <div class="container">
+    <div class="grid">
+      <section class="card">
+        <h2>1) Загрузка</h2>
+        <label>Файл Excel (.xlsx/.xls/.csv)</label>
+        <div id="uploader" class="uploader">
+          <input id="fileInput" type="file" accept=".xlsx,.xls,.csv" />
+          <div><strong>Перетащите файл</strong> или кликните для выбора</div>
+          <div class="hint">Обрабатывается первая вкладка книги</div>
+        </div>
+
+        <div class="row">
+          <div>
+            <label for="signedCol">Столбец «Документ подписан»</label>
+            <select id="signedCol"></select>
+          </div>
+          <div>
+            <label for="sheetSelect">Лист книги</label>
+            <select id="sheetSelect"></select>
+          </div>
+        </div>
+        <div class="toolbar">
+          <label class="toggle"><input id="onlyUnsigned" type="checkbox"> Только НЕ подписанные</label>
+          <label>Поиск:<input id="globalSearch" type="text" placeholder="ФИО, номер, текст..." style="margin-left:8px;width:260px"></label>
+          <label>Размер страницы:<select id="pageSize" style="margin-left:8px;width:120px"><option>100</option><option selected>500</option><option>1000</option><option>2000</option></select></label>
+          <label class="toggle"><input id="includeTextMarkers" type="checkbox"> Учитывать текстовые метки (да/подписан/yes)</label>
+        </div>
+        <div class="actions">
+          <button id="exportBtn" class="btn">Скачать результат (Excel)</button>
+          <button id="resetBtn" class="btn">Очистить</button>
+          <span id="stats" class="pill">Всего: 0 • Подписано: 0 • Неподписано: 0</span>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>2) Фильтры</h2>
+        <div class="muted" style="margin-bottom:6px">
+          Фильтры по: <span class="mono">Врачи/Врач</span>, <span class="mono">Вид экспертизы</span>, <span class="mono">Характеристика случая экспертизы</span>, <span class="mono">Справка</span>, <span class="mono">Направление на МСЭ</span>, <span class="mono">Статус направления на МСЭ</span>, <span class="mono">Дата и время назначения МСЭ</span>, <span class="mono">Результаты МСЭ</span>, <span class="mono">Направление на ВМП</span>, <span class="mono">Направление на СМП в ФМО</span>.
+        </div>
+        <div id="filters" class="filters"></div>
+        <div class="toolbar"><button id="clearFilters" class="btn">Сбросить фильтры</button></div>
+      </section>
+    </div>
+
+    <section class="card" style="margin-top:16px">
+      <h2>3) Результат</h2>
+      <div class="legend"><span class="dot success"></span> Подписано <span class="dot danger"></span> Не подписано</div>
+      <div class="table-wrap">
+        <table id="resultTable"><thead></thead><tbody></tbody></table>
+      </div>
+      <div class="toolbar">
+        <button id="prevPage" class="btn">◀ Назад</button>
+        <span id="pageInfo" class="chip">Стр. 0 / 0</span>
+        <button id="nextPage" class="btn">Вперёд ▶</button>
+      </div>
+      <div class="muted" style="margin-top:6px">Подписано = дата/время (в т.ч. Excel‑число) или зелёная заливка ячейки. Если включить чекбокс «текстовые метки» — также учитываются слова «да/подписан/signed/yes».</div>
+    </section>
+  </div>
+
+  <script>
+    // ===== Утилиты =====
+    const norm=(s)=> (s==null?"":String(s)).replace(/\s+/g," ").trim();
+    const normKey=(s)=> norm(s).toLowerCase();
+
+    // Пустые/плейсхолдерные значения
+    function isEmptyCell(v){
+      const s = norm(v);
+      return s==='' || s==='-' || s==='—';
+    }
+    const DATE_RE=/^(?:(?:\d{1,2}[.\-\/]\d{1,2}[.\-\/]\d{2,4})|(?:\d{4}[.\-\/]\d{1,2}[.\-\/]\d{1,2})|(?:\d{1,2}\s+[а-яА-Яa-zA-Z]+\s+\d{2,4}))/;
+    const TIME_RE=/^\s*([01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?\s*([AP]M)?\s*$/i;
+
+    function hasTextMarkers(val){
+      const s = typeof val === 'string' ? val : String(val||'');
+      return /(^|\b)(да|подписан|подписано|подписана|signed|yes|y$|ок|✓|✔|✅)(\b|$)/i.test(s);
+    }
+    function isDateLike(val){
+      if (val instanceof Date && !isNaN(val)) return true;
+      if (typeof val === 'number' && isFinite(val)) return val>=15000 && val<=80000; // Excel serial heuristic
+      const s = norm(val);
+      if (!s) return false;
+      if (/^(\d{4}[.\/-]\d{1,2}[.\/-]\d{1,2})(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?/.test(s)) return true;
+      if (/^(\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4})/.test(s)) return true;
+      return false;
+    }
+    function isGreenFillStyle(cell){
+      try{
+        const rgb = cell?.s?.fill?.fgColor?.rgb || cell?.s?.bgColor?.rgb;
+        if (!rgb) return false;
+        const up = String(rgb).toUpperCase();
+        const greens = ["FF00FF00","FF00B050","FF00CC00","FF66FF66","FF92D050","FF99CC00"];
+        return greens.includes(up) || /00FF00|00B050|00CC00|66FF66|92D050|99CC00/.test(up);
+      }catch{return false}
+    }
+    function isSignedStrict(val, cell, includeText){
+      return isDateLike(val) || isGreenFillStyle(cell) || (includeText && hasTextMarkers(val));
+    }
+
+    // ===== Состояние =====
+    let workbook=null, sheetNames=[], currentSheetName=null;
+    let header=[], dataRows=[]; // {values, srcRow}
+    let headerIndexByName=new Map();
+    let signedColIndex=-1;
+    let signedFlags=[]; let colOrigMap=[]; let wsCache=null; let headRowSave=0;
+
+    // Пагинация
+    let page=1, pageSize=500;
+
+    // DOM
+    const $=sel=>document.querySelector(sel);
+    const tblHead=$('#resultTable thead');
+    const tblBody=$('#resultTable tbody');
+    const sheetSelect=$('#sheetSelect');
+    const signedColSelect=$('#signedCol');
+    const onlyUnsigned=$('#onlyUnsigned');
+    const includeTextMarkers=$('#includeTextMarkers');
+    const stats=$('#stats');
+    const uploader=$('#uploader');
+    const fileInput=$('#fileInput');
+    const globalSearch=$('#globalSearch');
+    const pageSizeSel=$('#pageSize');
+    const prevBtn=$('#prevPage');
+    const nextBtn=$('#nextPage');
+    const pageInfo=$('#pageInfo');
+    const clearBtn=$('#clearFilters');
+
+    // Drag&drop
+    const setDrag=(v)=>uploader.classList.toggle('dragover',v);
+    ['dragenter','dragover'].forEach(evt=>uploader.addEventListener(evt,e=>{e.preventDefault();setDrag(true)}));
+    ['dragleave','drop'].forEach(evt=>uploader.addEventListener(evt,e=>{e.preventDefault();setDrag(false)}));
+    uploader.addEventListener('click',()=>fileInput.click());
+    uploader.addEventListener('drop',(e)=>{const f=e.dataTransfer.files?.[0]; if(f) readFile(f);});
+    fileInput.addEventListener('change',(e)=>{const f=e.target.files?.[0]; if(f) readFile(f);});
+
+    $('#resetBtn').addEventListener('click',()=>location.reload());
+    sheetSelect.addEventListener('change',()=>{currentSheetName=sheetSelect.value; processSheet();});
+    signedColSelect.addEventListener('change',()=>{signedColIndex=Number(signedColSelect.value); computeSignedFlags(); render();});
+    onlyUnsigned.addEventListener('change',()=>{page=1; render();});
+    includeTextMarkers.addEventListener('change',()=>{ computeSignedFlags(); render(); });
+
+    pageSizeSel.addEventListener('change',()=>{pageSize=parseInt(pageSizeSel.value,10)||500; page=1; render();});
+    prevBtn.addEventListener('click',()=>{ if (page>1){ page--; render(); }});
+    nextBtn.addEventListener('click',()=>{ const {pages}=getFilteredView(); if (page<pages){ page++; render(); }});
+    if (clearBtn) clearBtn.addEventListener('click',()=>{ activeFilters.clear(); buildFiltersUI(); page=1; render(); });
+
+    // Глобальный поиск с дебаунсом
+    let searchTimer=null;
+    globalSearch.addEventListener('input',()=>{ clearTimeout(searchTimer); searchTimer=setTimeout(()=>{page=1; render();}, 220); });
+
+    // ===== Фильтры по полям =====
+    const FILTER_FIELDS=["Врачи","Врач","Вид экспертизы","Характеристика случая экспертизы","Справка","Направление на МСЭ","Статус направления на МСЭ","Дата и время назначения МСЭ","Результаты МСЭ","Направление на ВМП","Направление на СМП в ФМО"];
+    const activeFilters=new Map(); // name -> Set(values)
+
+    function buildFiltersUI(){
+      const wrap=$('#filters'); wrap.innerHTML='';
+      const available=FILTER_FIELDS.filter(nm=>headerIndexByName.has(normKey(nm)));
+      available.forEach(name=>{
+        const idx=headerIndexByName.get(normKey(name));
+        const set=new Set(); for(const row of dataRows){ const v=norm(row.values[idx]); if(v) set.add(v); }
+        const opts=Array.from(set).sort((a,b)=>a.localeCompare(b,'ru'));
+        const id='f_'+Math.random().toString(36).slice(2);
+        const box=document.createElement('div');
+        box.innerHTML=`<label for="${id}">${name}</label>
+          <input type="text" placeholder="поиск..." data-for="${id}" style="margin-bottom:6px">
+          <select id="${id}" data-field="${name}" multiple size="6">${opts.map(v=>`<option>${v.replace(/</g,'&lt;')}</option>`).join('')}</select>`;
+        wrap.appendChild(box);
+        const sel=box.querySelector('select');
+        const inp=box.querySelector('input');
+        inp.addEventListener('input',()=>{
+          const q=normKey(inp.value);
+          Array.from(sel.options).forEach(o=>{ o.hidden = q && !normKey(o.textContent).includes(q); });
+        });
+        sel.addEventListener('change',()=>{
+          const chosen=new Set(Array.from(sel.selectedOptions).map(o=>o.value));
+          if(chosen.size) activeFilters.set(name,chosen); else activeFilters.delete(name);
+          page=1; render();
+        });
+      });
+    }
+
+    function passFilters(cells){
+      for(const [name,set] of activeFilters){
+        const idx=headerIndexByName.get(normKey(name));
+        const val=norm(cells[idx]);
+        if(!set.has(val)) return false;
+      }
+      return true;
+    }
+
+    // ===== Загрузка и обработка =====
+    function readFile(file){
+      const reader=new FileReader();
+      const isCSV=/\.csv$/i.test(file.name);
+      reader.onload=(e)=>{
+        const data=e.target.result;
+        const wb=XLSX.read(data,{type:isCSV?'binary':'array',raw:true,cellDates:true,cellStyles:true});
+        workbook=wb; sheetNames=wb.SheetNames||[]; currentSheetName=sheetNames[0];
+        populateSheetSelect();
+        processSheet();
+      };
+      if(isCSV) reader.readAsBinaryString(file); else reader.readAsArrayBuffer(file);
+    }
+
+    function populateSheetSelect(){
+      sheetSelect.innerHTML='';
+      sheetNames.forEach((nm,i)=>{ const o=document.createElement('option'); o.value=nm; o.textContent=`${i+1}. ${nm}`; if(nm===currentSheetName) o.selected=true; sheetSelect.appendChild(o); });
+    }
+
+    function shouldDropHeader(name){
+      const k=normKey(name).replace(/[^a-zа-я0-9]+/gi,'');
+      if (!k) return false;
+      if (k==='время' || /^врем(я|$)/.test(k) || k==='time' || k==='timestamp' || k==='clock' || k==='datetime') return true;
+      if (k==='запись' || /^запись(номер|№)?$/.test(k) || k==='record' || k==='entry') return true;
+      if (k.includes('дат') || k.includes('назнач') || k.includes('мсэ')) return false;
+      return false;
+    }
+
+    function processSheet(){
+      if(!workbook||!currentSheetName) return;
+      const ws=workbook.Sheets[currentSheetName]; wsCache=ws;
+      const rows=XLSX.utils.sheet_to_json(ws,{header:1,defval:"",raw:true});
+      // заголовок — первая непустая строка
+      let headRow=0; while(headRow<rows.length && rows[headRow].every(c=>norm(c)==='')) headRow++;
+      headRowSave=headRow;
+      const origHeader=(rows[headRow]||[]).map(c=>norm(String(c)));
+
+      // определить какие колонки удалить
+      const dropIdx=new Set();
+      for(let i=0;i<origHeader.length;i++){
+        const name=origHeader[i];
+        if(shouldDropHeader(name)) { dropIdx.add(i); continue; }
+        if(!name){ // эвристика для «чистого времени»
+          let timeCnt=0, dateCnt=0, nonEmpty=0; const maxCheck=Math.min(rows.length-1-headRow, 2000);
+          for(let r=headRow+1, seen=0; r<rows.length && seen<maxCheck; r++){
+            const v=rows[r]?.[i]; if(v==null||v==='') continue; nonEmpty++; seen++;
+            const s=norm(v); if (TIME_RE.test(s)) timeCnt++; if (DATE_RE.test(s)) dateCnt++;
+          }
+          if(nonEmpty>0 && timeCnt/nonEmpty>=0.7 && dateCnt===0) dropIdx.add(i);
+        }
+      }
+
+      // собрать новый header и индексацию
+      const mapIdx=[]; const newHeader=[];
+      for(let i=0;i<origHeader.length;i++){ if(!dropIdx.has(i)){ newHeader.push(origHeader[i]||`Колонка ${i+1}`); mapIdx.push(i);} }
+      header=newHeader; colOrigMap=mapIdx;
+
+      headerIndexByName=new Map(); header.forEach((name,i)=> headerIndexByName.set(normKey(name), i));
+
+      // данные
+      dataRows=[];
+      for(let r=headRow+1;r<rows.length;r++){
+        const src=rows[r]; if(!src) continue;
+        const values = mapIdx.map(ci=>src[ci]);
+        if(values.every(isEmptyCell)) continue; // скрываем полностью пустые строки после удаления колонок
+        dataRows.push({values, srcRow:r});
+      }
+
+      signedColIndex=guessSignedColIndex(header);
+      populateSignedColSelect();
+      buildFiltersUI();
+      computeSignedFlags();
+      page=1; render();
+    }
+
+    function guessSignedColIndex(hdr){
+      const cands=["документ подписан","подписан","подпись","signature","signed","doc signed","статус подписи"];
+      for(let i=0;i<hdr.length;i++){ if(cands.some(c=>normKey(hdr[i]).includes(c))) return i; }
+      // fallback: колонка с максимумом дат (без текстовых меток)
+      let best=-1,max=-1; for(let i=0;i<hdr.length;i++){ let cnt=0; for(const row of dataRows){ if(isDateLike(row.values[i])) cnt++; } if(cnt>max){max=cnt; best=i;} }
+      return best;
+    }
+
+    function populateSignedColSelect(){
+      signedColSelect.innerHTML='';
+      header.forEach((name,i)=>{ const o=document.createElement('option'); o.value=String(i); o.textContent=`${i+1}. ${name}`; if(i===signedColIndex) o.selected=true; signedColSelect.appendChild(o); });
+    }
+
+    function computeSignedFlags(){
+      const includeText = includeTextMarkers.checked;
+      if (signedColIndex<0){ signedFlags = dataRows.map(()=>false); return; }
+      const ws = wsCache || (workbook && workbook.Sheets[currentSheetName]);
+      const origCol = colOrigMap[signedColIndex] ?? signedColIndex;
+      signedFlags = dataRows.map((row)=>{
+        const cellAddr = XLSX.utils.encode_cell({ r: row.srcRow, c: origCol });
+        const cell = ws ? ws[cellAddr] : null;
+        return isSignedStrict(row.values[signedColIndex], cell, includeText);
+      });
+    }
+
+    // ===== Представление/рендер =====
+    let sortIdx=-1, sortDir=1;
+
+    function getFilteredView(){
+      const q=normKey(globalSearch.value);
+      const res=[];
+      for(let i=0;i<dataRows.length;i++){
+        const cells=dataRows[i].values;
+        if(cells.every(isEmptyCell)) continue;
+        if(onlyUnsigned.checked && signedFlags[i]) continue;
+        if(!passFilters(cells)) continue;
+        if(q){ // глобальный поиск по всем ячейкам
+          let hit=false;
+          for(let c=0;c<cells.length;c++){ const v=cells[c]; if(v!=null && normKey(String(v)).includes(q)){ hit=true; break; } }
+          if(!hit) continue;
+        }
+        res.push({ idx:i, cells, signed: signedFlags[i] });
+      }
+      // сортировка (по выбранной колонке)
+      if (sortIdx>=0){
+        res.sort((a,b)=>{
+          const A=a.cells[sortIdx], B=b.cells[sortIdx];
+          const na=(A==null||A===''), nb=(B==null||B===''); if(na&&nb) return 0; if(na) return 1; if(nb) return -1;
+          const da = A instanceof Date ? A.getTime() : (DATE_RE.test(String(A)) ? Date.parse(A) : null);
+          const db = B instanceof Date ? B.getTime() : (DATE_RE.test(String(B)) ? Date.parse(B) : null);
+          if(da && db) return (da-db)*sortDir;
+          return String(A).localeCompare(String(B),'ru')*sortDir;
+        });
+      }
+      const total=res.length; const signedCount=res.filter(r=>r.signed).length; const unsignedCount=total-signedCount;
+      const pages=Math.max(1, Math.ceil(total/Math.max(1,pageSize)));
+      if(page>pages) page=pages;
+      const start=(page-1)*pageSize; const end=Math.min(total,start+pageSize);
+      return {view: res.slice(start,end), total, signedCount, unsignedCount, pages};
+    }
+
+    function render(){
+      if(!header.length){ tblHead.innerHTML=''; tblBody.innerHTML=''; stats.textContent='Всего: 0 • Подписано: 0 • Неподписано: 0'; pageInfo.textContent='Стр. 0 / 0'; return; }
+      // заголовок
+      tblHead.innerHTML = '<tr>' + header.map((name,i)=>`<th class="sortable" data-col="${i}">${escapeHtml(name)}${i===signedColIndex?' <span class="pill">Документ подписан</span>':''}</th>`).join('') + '</tr>';
+      Array.from(tblHead.querySelectorAll('th.sortable')).forEach(th=>{
+        th.addEventListener('click',()=>{ const i=Number(th.dataset.col); if(sortIdx===i) sortDir*=-1; else {sortIdx=i; sortDir=1;} render(); });
+      });
+
+      const {view,total,signedCount,unsignedCount,pages}=getFilteredView();
+
+      // тело — батчевый рендер
+      const frag=document.createDocumentFragment();
+      if(view.length===0){
+        const tr=document.createElement('tr'); const td=document.createElement('td'); td.colSpan=header.length; td.className='empty'; td.textContent='Нет строк для отображения'; tr.appendChild(td); frag.appendChild(tr);
+      } else {
+        for(const row of view){
+          const tr=document.createElement('tr'); tr.className=row.signed?'row-signed':'row-unsigned';
+          for(let i=0;i<header.length;i++){
+            const td=document.createElement('td'); const v=row.cells[i]; td.className = isEmptyCell(v)?'empty':''; td.textContent = formatCell(v); tr.appendChild(td);
+          }
+          frag.appendChild(tr);
+        }
+      }
+      tblBody.innerHTML=''; tblBody.appendChild(frag);
+
+      stats.textContent=`Всего: ${total} • Подписано: ${signedCount} • Неподписано: ${unsignedCount}`;
+      pageInfo.textContent=`Стр. ${pages===0?0:page} / ${pages}`;
+      prevBtn.disabled = page<=1; nextBtn.disabled = page>=pages;
+    }
+
+    function escapeHtml(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+    function formatCell(v){ if (v instanceof Date && !isNaN(v)) return v.toLocaleString(); return (v==null?'':String(v)); }
+
+    // ===== Экспорт =====
+    $('#exportBtn').addEventListener('click',()=>{
+      if(!header.length) return;
+      const {view}=getFilteredView();
+      const data=[header, ...view.map(r=>r.cells.map(v=> (v instanceof Date && !isNaN(v))? v.toLocaleString() : (v==null?'':String(v))))];
+      const ws=XLSX.utils.aoa_to_sheet(data); const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Результат'); XLSX.writeFile(wb,'nepodpisano.xlsx');
+    });
+
+    // ===== Инициализация =====
+    (function(){ render(); })();
+  </script>
+</body>
+</html>
